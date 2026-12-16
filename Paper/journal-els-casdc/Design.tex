@@ -21,7 +21,7 @@ Samples with low uncertainty are directly handled by the small model, whereas hi
 % FeedBack
 Finally, high-confidence LLM outputs are used as feedback to update the SM.
 
-\begin{figure*}[thb]
+\begin{figure*}[pos=t]
     \centering
 \includegraphics[width=0.8\linewidth]{Figures/Design.pdf}
     \caption{Overview of the LogCo Framework}
@@ -165,7 +165,6 @@ To address this issue, LogCo augments LLM reasoning with retrieved historical ev
 We maintain a knowledge base $\mathcal{K}$ that stores historical log sequences, their labels, and timestamps. 
 Each stored sequence is encoded into a dense vector representation and indexed for semantic search. 
 
-
 Given an sample $x_i$, we retrieve the top-$M$ most similar historical cases:
 \begin{equation}
 \mathcal{R}_i =
@@ -175,15 +174,13 @@ Given an sample $x_i$, we retrieve the top-$M$ most similar historical cases:
 where $\mathbf{v}_j=f_{\mathrm{ret}}(z_j)$ are retrieval embeddings, and $\operatorname{sim}(\cdot,\cdot)$ denotes cosine similarity. 
 The retrieved set $\mathcal{R}_i$ provides labelled reference cases, allowing the LLM to compare the target log sequence with both normal and anomalous historical patterns.
 
-
-
 Figure~\ref{fig:prompt_design} illustrates the prompt design. 
 The prompt consists of the target log sequence, retrieved reference cases, and a constrained output schema. 
 Specifically, the LLM is required to return a JSON object containing two fields: status and confidence\_level. 
 The confidence\_level field must be selected from three predefined categories: \textit{High}, \textit{Medium}, or \textit{Low}. 
 Outputs that do not conform to this schema are regarded as invalid, triggering a fallback to the small-model prediction.
 
-\begin{figure}[htb]
+\begin{figure}[pos=H]
   \centering
   \includegraphics[width=0.85\linewidth]{Figures/prompt_design.pdf}
   \caption{Prompt design for retrieval-augmented LLM reasoning in LogCo.}

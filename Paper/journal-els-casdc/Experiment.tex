@@ -39,7 +39,7 @@ We split each dataset chronologically into training, validation, and test sets i
 The training split is used to optimise the small model, the validation split is used to select hyperparameters and determine the uncertainty threshold for LLM routing, and the test split is used only for final evaluation. 
 The uncertainty threshold is fixed after validation and is not adjusted on the test set.
 
-\begin{figure}[htb]
+\begin{figure}[pos=H]
     \centering
     \includegraphics[width=1.0\linewidth]{Figures/partition.pdf}
     \caption{Chronological splitting of datasets}
@@ -477,17 +477,17 @@ We compare the complete framework with a no-feedback variant, where the small mo
 
 
 % 图片
-\begin{figure}[tbh]
+\begin{figure}[pos=H]
 \centering
 \includegraphics[width=0.7\linewidth]{Figures/LLM_rate.pdf}
 \caption{Evolution of LLM invocation rates during feedback-driven adaptation.}
-\label{fig}
+\label{fig:llm_rate}
 \end{figure}
 
 % 表格的数据
 Table~\ref{tab:feedback_adaptation} shows that incorporating feedback consistently improves detection performance while reducing average LLM dependency. 
 % 图的数据
-Figure~\ref{fig} illustrates the evolution of LLM invocation rates throughout the chronological test stream. Without feedback, the same distribution-shifted patterns repeatedly trigger high uncertainty and continue to be escalated to the LLM. 
+Figure~\ref{fig:llm_rate} illustrates the evolution of LLM invocation rates throughout the chronological test stream. Without feedback, the same distribution-shifted patterns repeatedly trigger high uncertainty and continue to be escalated to the LLM. 
 % 
 In contrast, feedback-driven adaptation gradually transfers knowledge from high-confidence LLM decisions to the first-stage detector, enabling many previously uncertain samples to be handled directly by the lightweight model.
 

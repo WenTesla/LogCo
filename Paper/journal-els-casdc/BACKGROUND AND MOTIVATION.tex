@@ -13,7 +13,7 @@ Although these methods achieve strong performance under static benchmark setting
 % 缺点
 Consequently, their performance often deteriorates when encountering evolving log templates, emerging failure modes, or distribution shifts that are common in production environments.
 
-\begin{figure}[bht]
+\begin{figure}[pos=H]
     \centering
     \includegraphics[width=1.0\linewidth]{Figures/Traindition.pdf}
     \caption{Overview of conventional DL-based log anomaly detection.}
@@ -59,19 +59,18 @@ DL+LLM & \textbf{Selective High} & \textbf{Moderate} & \textbf{High} & \textbf{H
 % 重点，定义问题
 \subsection{Open-World Challenge in Log Anomaly Detection}
 % 现实动态变化 → 未知日志模式出现 → unknown 不一定异常 → 需要不确定性与适应能力 → 引出 LogCo。
-\begin{figure}[hbt]
-    \centering
-    \includegraphics[width=0.95\linewidth]{Figures/OpenWorld.pdf}
-    \caption{Illustration of the open-world setting in log anomaly detection}
-    \label{fig:open_world}
-\end{figure}
 
 % 提出现实场景
 Real-world IT systems operate in dynamic open-world environments rather than static closed-world settings~\cite{Scheirer2013OpenSet, Bendale2015OpenWorld}. 
 % 提出发生这个场景的原因
 Due to continuous integration, software updates, feature iterations, configuration changes, and workload variations, log templates, vocabulary, event sequences, and system behaviours may evolve over time~\cite{LogRobust, LogOW}. 
 
-
+\begin{figure}[pos=H]
+    \centering
+    \includegraphics[width=0.95\linewidth]{Figures/OpenWorld.pdf}
+    \caption{Illustration of the open-world setting in log anomaly detection}
+    \label{fig:open_world}
+\end{figure}
 
 % 
 As illustrated in Fig.~\ref{fig:open_world}, a detector trained on limited known normal patterns and known anomalies may encounter previously unseen log patterns during deployment.
@@ -81,7 +80,6 @@ Such unknown patterns are not necessarily anomalous: they may reflect normal sys
 This violates the closed-world assumption that training and deployment data share the same distribution, leading static detectors to incur false positives and false negatives. 
 % 要求
 % Therefore, effective open-world log anomaly detection requires uncertainty modelling and adaptation to evolving log distributions without expensive full retraining. 
-
 
 Therefore, effective open-world log anomaly detection requires two key capabilities:
 (1) uncertainty awareness, which enables the detector to recognise unfamiliar log patterns beyond its learned knowledge;
