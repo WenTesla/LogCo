@@ -1,0 +1,222 @@
+\section{Methodology}
+\label{sec:method}
+\subsection{Overview}
+\label{sec:overview}
+% 引言
+LogCo is a collaborative log anomaly detection framework that combines an efficient small model (SM) with a retrieval-augmented large language model (LLM).
+% 关键
+The key motivation is that most log sequences can be handled efficiently by a lightweight detector, while only ambiguous or previously unseen cases require more expensive semantic reasoning from an LLM.
+
+
+% 三个部分
+As shown in Fig.~\ref{fig:LogCo}, LogCo consists of three major components: an evidential deep model for uncertainty-aware anomaly detection, a retrieval-augmented LLM reasoner for high-uncertainty samples, and a feedback-driven adaptation mechanism.
+
+% 本段进一步展开 LogCo 的处理流程，从原始日志解析到小模型判断、LLM 升级分析和反馈更新。
+Given a raw log sequence, LogCo first parses it into structured log templates using Drain~\cite{Drain3}.
+% 特征提取
+The parsed sequence is then encoded by a frozen pre-trained text encoder to obtain a semantic representation vector. 
+% SM
+The SM predicts the label and estimates uncertainty. 
+Samples with low uncertainty are directly handled by the small model, whereas high-uncertainty samples are routed to the RAG-LLM module. 
+% FeedBack
+Finally, high-confidence LLM outputs are used as feedback to update the SM.
+
+\begin{figure*}[thb]
+    \centering
+\includegraphics[width=0.8\linewidth]{Figures/Design.pdf}
+    \caption{Overview of the LogCo Framework}
+    \label{fig:LogCo}
+\end{figure*}
+
+\subsection{Evidential Small Model}
+\label{sec:evidential-sm}
+
+Given a parsed log sequence $x_i$, LogCo first maps it into a dense semantic representation vector using a frozen pre-trained text encoder:
+\begin{equation}
+  \mathbf{H}_i = f_{\mathrm{enc}}(x_i)
+\end{equation}
+where $\mathbf{H}_i \in \mathbb{R}^{L_i \times d}$ denotes the last-layer token representations, $L_i$ is the sequence length, and $d$ is the hidden dimension. 
+We apply mean pooling to obtain a fixed-dimensional sequence representation vector:
+\begin{equation}
+  \mathbf{h}_i = \frac{1}{L_i}\sum_{l=1}^{L_i} \mathbf{H}_{i,l},
+  \quad \mathbf{h}_i \in \mathbb{R}^{d}.
+\end{equation}
+% 实现细节 
+The encoder is frozen to reduce training costs and ensure that online adaptation updates only the lightweight detector.
+
+The semantic representation $\mathbf{h}_i$ is then fed into an evidential classifier.
+Different from conventional softmax classifiers that output deterministic probabilities, the evidential classifier estimates class-level evidence and derives predictive uncertainty from a Dirichlet distribution\cite{EDL}.
+Specifically, the classifier is implemented as a lightweight MLP that maps $\mathbf{h}_i$ to $K$ output logits:
+\begin{equation}
+\mathbf{o}_i = f_{\theta}(\mathbf{h}_i),
+\quad \mathbf{o}_i \in \mathbb{R}^{K},
+\end{equation}
+where $f_{\theta}(\cdot)$ denotes a two-layer MLP followed by a linear output layer, and $K$ is the number of classes. Since anomaly detection is a binary classification problem, K is set to 2.
+
+% 特征的输出
+The output logits are converted into Dirichlet concentration parameters by interpreting the non-negative activations as class-level evidence:
+\begin{equation}
+\boldsymbol{\alpha}_i = \mathrm{ReLU}(\mathbf{o}_i) + \mathbf{1},
+\quad \boldsymbol{\alpha}_i \in \mathbb{R}_{>0}^{K},
+\end{equation}
+where $\boldsymbol{\alpha}_i = [\alpha_{i,1}, \ldots, \alpha_{i,K}]$ denotes the concentration parameters of the Dirichlet distribution.
+
+% The expected class probability is:
+% \begin{equation}
+%   p_{i,k} = \frac{\alpha_{i,k}}{S_i},
+%   \quad
+%   S_i = \sum_{k=1}^{K} \alpha_{i,k}.
+% \end{equation}
+% The small model prediction is obtained by:
+% \begin{equation}
+%   \hat{y}_i^{SM} = \arg\max_k p_{i,k}.
+% \end{equation}
+% The uncertainty is estimated as:
+% \begin{equation}
+%   u_i = \frac{K}{S_i}.
+% \end{equation}
+% % 不确定度
+% A larger total evidence strength $S_i$ indicates that the model has accumulated stronger support for its prediction, leading to lower uncertainty.
+% % 低不确定度
+% Conversely, when the input log pattern is ambiguous or deviates from the training distribution, the classifier tends to produce weak evidence and thus a larger uncertainty score.
+
+Given the Dirichlet parameters $\boldsymbol{\alpha}_i$, the evidential classifier produces the predictive probability and uncertainty as
+
+\begin{equation}
+p_{i,k}=\frac{\alpha_{i,k}}{S_i},
+\qquad
+S_i=\sum_{k=1}^{K}\alpha_{i,k},
+\qquad
+u_i=\frac{K}{S_i}.
+\end{equation}
+
+where $p_{i,k}$ denotes the expected probability of sample $i$ belonging to class $k$ under the Dirichlet distribution, and $S_i$ represents the total evidence strength accumulated across all classes.
+The anomaly prediction is obtained as
+\begin{equation}
+\hat{y}_i^{SM}=\arg\max_k p_{i,k}.
+\end{equation}
+
+A larger uncertainty score indicates weaker evidential support and therefore a higher likelihood that the input log pattern is unfamiliar or out-of-distribution.
+
+
+To train the evidential small model, we adopt the Evidential Deep Learning objective~\cite{EDL}. 
+For each sample, the expected cross-entropy loss under the Dirichlet distribution is:
+\begin{equation}
+\mathcal{L}_{err}(\boldsymbol{\alpha}_i)
+=\sum_{k=1}^{K}y_{i,k}
+\left(
+\log S_i - \log \alpha_{i,k}
+\right)
+\end{equation}
+where $y_{i,k}$ is the one-hot ground-truth label. 
+
+To discourage misleading evidence for incorrect classes, we add a KL regularisation term that pushes the Dirichlet distribution toward a uniform prior when evidence is unreliable:
+
+\begin{equation}
+\mathcal{L}_{kl}(\boldsymbol{\alpha}_i)=D_{KL}
+\Big(\mathrm{Dir}(\tilde{\boldsymbol{\alpha}}_i)
+\;\|\;\mathrm{Dir}(\mathbf{1})\Big)
+\end{equation}
+where $\mathrm{Dir}(\mathbf{1})$ denotes the non-informative uniform Dirichlet prior and $\tilde{\boldsymbol{\alpha}}_i$ removes the evidence
+assigned to the ground-truth class:
+
+\begin{equation}
+\tilde{\boldsymbol{\alpha}}_i=
+\mathbf{y}_i + (1-\mathbf{y}_i)\odot \boldsymbol{\alpha}_i .
+\end{equation}
+
+\begin{equation}
+\mathcal{L}_{edl}=\frac{1}{N}\sum_{i=1}^{N}
+\left(\mathcal{L}_{err}(\boldsymbol{\alpha}_i)+\lambda_t\mathcal{L}_{kl}(\boldsymbol{\alpha}_i)
+\right),
+\end{equation}
+% 解释参数
+where $N$ is the batch size, $\lambda_t$ is an annealing coefficient. 
+This objective encourages the model to assign strong evidence to correct predictions while maintaining high uncertainty on ambiguous or out-of-distribution log sequences.
+
+\subsection{Uncertainty-aware Routing and RAG-LLM Reasoning}
+\label{sec:rag-llm}
+
+The uncertainty score $u_i$ serves as the routing signal between the small model and the LLM reasoner. 
+Given a threshold $\tau_u$, LogCo makes the routing decision as:
+\begin{equation}
+  \hat{y}_i =
+  \begin{cases}
+  \hat{y}_i^{SM}, & u_i < \tau_u, \\
+  \hat{y}_i^{LLM}, & u_i \geq \tau_u.
+  \end{cases}
+\end{equation}
+
+
+% 小模型
+Thus, the small model handles low-uncertainty cases efficiently, while only uncertain cases are escalated to the LLM.
+% 阈值的选择
+The threshold $\tau_u$ is selected on the validation set to balance detection performance and LLM invocation cost.
+% 阈值的选择 --优化
+In practice, we search over candidate thresholds on the validation set and select the largest threshold for which the validation F1-score remains within $\epsilon$ of the best validation F1-score.
+
+
+% 直接使用LLM效果不好
+For high-uncertainty samples, directly prompting the LLM to detect log anomalies may yield unreliable predictions because the model lacks domain knowledge. 
+% 如何解决上面的问题
+To address this issue, LogCo augments LLM reasoning with retrieved historical evidence.
+
+% 具体 内容
+We maintain a knowledge base $\mathcal{K}$ that stores historical log sequences, their labels, and timestamps. 
+Each stored sequence is encoded into a dense vector representation and indexed for semantic search. 
+
+
+Given an sample $x_i$, we retrieve the top-$M$ most similar historical cases:
+\begin{equation}
+\mathcal{R}_i =
+\operatorname{TopM}_{z_j \in \mathcal{K}}
+\operatorname{sim}(\mathbf{v}_i, \mathbf{v}_j),
+\end{equation}
+where $\mathbf{v}_j=f_{\mathrm{ret}}(z_j)$ are retrieval embeddings, and $\operatorname{sim}(\cdot,\cdot)$ denotes cosine similarity. 
+The retrieved set $\mathcal{R}_i$ provides labelled reference cases, allowing the LLM to compare the target log sequence with both normal and anomalous historical patterns.
+
+
+
+Figure~\ref{fig:prompt_design} illustrates the prompt design. 
+The prompt consists of the target log sequence, retrieved reference cases, and a constrained output schema. 
+Specifically, the LLM is required to return a JSON object containing two fields: status and confidence\_level. 
+The confidence\_level field must be selected from three predefined categories: \textit{High}, \textit{Medium}, or \textit{Low}. 
+Outputs that do not conform to this schema are regarded as invalid, triggering a fallback to the small-model prediction.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.85\linewidth]{Figures/prompt_design.pdf}
+  \caption{Prompt design for retrieval-augmented LLM reasoning in LogCo.}
+  \label{fig:prompt_design}
+\end{figure}
+
+
+\subsection{Feedback-driven Adaptation}
+\label{sec:feedback}
+% 目的
+To adapt to evolving log distributions, LogCo collects LLM predictions as pseudo-labelled feedback for incremental adaptation.
+
+% 
+% After the LLM analyses an escalated sample, LogCo parses its structured output and retains only valid predictions that satisfy predefined confidence criteria.
+% % LLM置信度的标准具体讲讲-哪些送入SM更新
+% These retained samples form a pseudo-labelled feedback set for updating the small model.
+
+% 分析
+After analysing an escalated sample, the LLM produces a structured diagnostic result containing a predicted label, confidence level, and explanation. 
+LogCo retains only valid predictions that satisfy predefined confidence criteria. 
+% 人工验证
+In production environments, these candidate feedback samples can be optionally verified by human operators before being admitted into the feedback buffer, thereby reducing the risk of propagating incorrect LLM predictions. 
+The retained samples constitute a pseudo-labelled feedback set for updating the small model.
+
+Let $\mathcal{D}_{fb}^{t}=\{(x_i,\tilde{y}_i)\}$ denote the feedback set collected at adaptation step $t$, where $\tilde{y}_i$ is the pseudo label generated by the LLM.
+During adaptation, the text encoder remains frozen, and only the evidential classifier is updated:
+\begin{equation}
+\mathcal{L}_{adapt}=
+\frac{1}{|\mathcal{D}_{inc}|}
+\sum_{(x_i,\tilde{y}_i)\in \mathcal{D}_{inc}}
+\mathcal{L}_{edl}(\boldsymbol{\alpha}_i,\tilde{y}_i),
+\end{equation}
+where $\mathcal{D}_{inc}=\mathcal{M}\cup\mathcal{D}_{fb}^{t}$ and $\boldsymbol{\alpha}_i$ denotes the Dirichlet parameters predicted by the evidential classifier.
+
+% 结果
+Through continual updates of the small model, LogCo gradually reduces uncertainty on recurring open-world patterns, which in turn decreases the number of samples escalated to the LLM over time.

@@ -1,0 +1,122 @@
+\section{Background and Motivation}
+\subsection{Existing Paradigms for Log-based Anomaly Detection}
+% ML+DL
+To automate log anomaly detection, a large body of prior work has investigated machine learning (ML) and deep learning (DL) methods. 
+% ML
+Traditional ML models, such as PCA~\cite{PCA} and SVM~\cite{SVM}, typically rely on manually engineered statistical or sequential features. 
+% DL
+In contrast, DL-based methods, as illustrated in Fig.~\ref{fig:DL}, employ neural networks to capture word-level semantics~\cite{LogBert, NerualLog} and temporal dependencies among log events~\cite{DeepLog,LogAnomaly}. 
+% 缺点 --
+% Although these models achieve high detection accuracy and inference efficiency in closed-world settings, they are often difficult to interpret and tend to degrade under open-world settings.
+% 优点
+Although these methods achieve strong performance under static benchmark settings, their effectiveness relies heavily on closed-world settings.
+% 缺点
+Consequently, their performance often deteriorates when encountering evolving log templates, emerging failure modes, or distribution shifts that are common in production environments.
+
+\begin{figure}[bht]
+    \centering
+    \includegraphics[width=1.0\linewidth]{Figures/Traindition.pdf}
+    \caption{Overview of conventional DL-based log anomaly detection.}
+    \label{fig:DL}
+\end{figure}
+
+% LLMs
+Recently, large language models (LLMs) have been introduced to generate natural-language rationales and provide more transparent predictions for log anomalies~\cite{AIOPS, LogPrompt, LogRAG}.
+% LLMs 的优点 
+Their strong semantic understanding and reasoning ability make them promising for handling previously unseen log patterns. 
+% LLMs的缺点 1.成本高
+However, their massive parameter scale leads to high computational cost and inference latency, which limits real-time deployment. 
+% 2. 隐私问题
+Moreover, using commercial API-based LLMs raises data privacy concerns for production system logs.
+
+
+
+% 总结
+As summarised in Table \ref{tab:paradigm_comparison}, existing paradigms force a trade-off between efficiency, explainability, and reasoning capability. 
+% 动机
+This motivates LogCo, which aims to preserve the efficiency of small models while selectively leveraging LLM-based reasoning for uncertain and evolution logs.
+
+
+\begin{table}[htb]
+\caption{Comparison of Anomaly Detection Paradigms}
+\label{tab:paradigm_comparison}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Paradigm} & \textbf{Explain} & \textbf{Efficiency} & \textbf{Reasoning} & \textbf{Robust} \\
+\midrule
+ML/DL & Limited & High & Moderate & Low--Moderate \\
+LLM & High & Low & High & High \\
+DL+LLM & \textbf{Selective High} & \textbf{Moderate} & \textbf{High} & \textbf{High} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% 重点，定义问题
+\subsection{Open-World Challenge in Log Anomaly Detection}
+% 现实动态变化 → 未知日志模式出现 → unknown 不一定异常 → 需要不确定性与适应能力 → 引出 LogCo。
+\begin{figure}[hbt]
+    \centering
+    \includegraphics[width=0.95\linewidth]{Figures/OpenWorld.pdf}
+    \caption{Illustration of the open-world setting in log anomaly detection}
+    \label{fig:open_world}
+\end{figure}
+
+% 提出现实场景
+Real-world IT systems operate in dynamic open-world environments rather than static closed-world settings~\cite{Scheirer2013OpenSet, Bendale2015OpenWorld}. 
+% 提出发生这个场景的原因
+Due to continuous integration, software updates, feature iterations, configuration changes, and workload variations, log templates, vocabulary, event sequences, and system behaviours may evolve over time~\cite{LogRobust, LogOW}. 
+
+
+
+% 
+As illustrated in Fig.~\ref{fig:open_world}, a detector trained on limited known normal patterns and known anomalies may encounter previously unseen log patterns during deployment.
+% unknown 不一定异常
+Such unknown patterns are not necessarily anomalous: they may reflect normal system evolution or indicate emerging failures. 
+% 
+This violates the closed-world assumption that training and deployment data share the same distribution, leading static detectors to incur false positives and false negatives. 
+% 要求
+% Therefore, effective open-world log anomaly detection requires uncertainty modelling and adaptation to evolving log distributions without expensive full retraining. 
+
+
+Therefore, effective open-world log anomaly detection requires two key capabilities:
+(1) uncertainty awareness, which enables the detector to recognise unfamiliar log patterns beyond its learned knowledge;
+and (2) continual adaptation, which allows the detector to progressively incorporate newly observed behaviours without expensive retraining from scratch.
+% 动机
+This motivates LogCo, which combines efficient SM detection with LLM-based reasoning.
+
+
+% % 
+% As a result, log anomaly detectors deployed in production often encounter log patterns that were not observed during training.
+
+% Fig.~\ref{fig:open_world} illustrates the open-world challenge in log anomaly detection. 
+% During training, the model is typically exposed only to limited known normal log patterns and a small set of known anomalous patterns, from which it learns a decision boundary. 
+% However, in open-world deployment, previously unseen log patterns may appear. 
+% These unknown patterns are not necessarily anomalous: they may correspond to normal system evolution, software updates, configuration changes, or business changes, but they may also indicate emerging failure modes.
+
+% This setting severely violates the classic closed-world assumption that training and deployment data are independent and identically distributed. 
+% When facing new types of anomalies or previously unseen normal log patterns, traditional static detection models may suffer from significant performance degradation, leading to increased false positives and false negatives. 
+% Therefore, an effective log anomaly detection framework should not only identify known anomalies, but also model uncertainty over unknown log patterns and adapt to evolving log distributions without expensive full retraining. 
+% This open-world requirement motivates the design of LogCo, which combines efficient small-model detection with LLM-based reasoning.
+
+
+% % 提出问题
+% Real-world IT systems operate in a dynamic open-world environment rather than an ideal static closed world~\cite{LogOW,LogRobust}. 
+% With continuous integration, version updates, feature iterations, and infrastructure changes, log templates, vocabulary, event sequences, and system behavior logic may change over time.
+
+% % 定义问题
+% In this open-world scenario, the classic closed-world assumption—that training and deployment data follow identical and independent distributions (i.i.d.)—is severely violated.
+% When facing new types of anomalies or previously unseen normal log patterns, traditional static detection models suffer from significant performance degradation, characterized by a sharp increase in false positives and false negatives.
+
+
+% % 具体问题
+% % In such open-world scenarios, log detection models inevitably encounter two major distribution shifts: \textit{covariate shift} (e.g., a massive influx of out-of-vocabulary tokens due to new system components) and \textit{label shift} (e.g., drastic fluctuations in the anomaly ratio across different deployment phases). 
+% % When confronted with these shifts, traditional static detection models suffer from significant performance degradation, manifesting as an explosion in both false positives and false negatives.
+
+% % 动机
+% Therefore, an effective log anomaly detection framework should not only accurately identify known anomalies, but also adapt to emerging normal and abnormal patterns without expensive full retraining. 
+% This open-world requirement motivates the design of LogCo, which combines efficient small-model detection with LLM reasoning.

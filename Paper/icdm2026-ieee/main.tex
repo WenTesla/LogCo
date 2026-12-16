@@ -1,0 +1,82 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+
+
+
+\usepackage{multirow}
+\usepackage{colortbl}
+\usepackage{booktabs}
+\usepackage{tabularx}    
+\usepackage{makecell}   
+\usepackage{hyperref}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{LogCo: An Efficient Open-World Log Anomaly Detection Framework with Small-to-Large Model Collaboration\\
+
+\thanks{\IEEEauthorrefmark{1} Corresponding author.}
+}
+
+\author{
+\IEEEauthorblockN{1\textsuperscript{st} Chunbo Liu}
+\IEEEauthorblockA{\textit{Information Security Evaluation Center} \\
+\textit{Civil Aviation University of China}\\
+Tianjin, China \\
+cbliu@cauc.edu.cn}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Bowen Zhang}
+\IEEEauthorblockA{\textit{College of Computer and} \\ \textit{Artificial Intelligence} \\
+\textit{Civil Aviation University of China}\\
+Tianjin, China \\
+WenTesla@163.com}
+\and
+\IEEEauthorblockN{3\textsuperscript{rd} Zhaojun Gu\IEEEauthorrefmark{1}}
+\IEEEauthorblockA{\textit{Information Security Evaluation Center} \\
+\textit{Civil Aviation University of China}\\
+Tianjin, China \\
+zjgu@cauc.edu.cn}
+}
+
+
+
+
+\maketitle
+
+\input{Abstract}
+
+\begin{IEEEkeywords}
+Log anomaly detection, open-world learning, large language models, uncertainty estimation, retrieval-augmented generation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\input{INTRODUCTION}
+
+\input{BACKGROUND AND MOTIVATION}
+
+\input{Design}
+
+\section{Experiments}
+\input{Experiment}
+
+\section{Conclusions}
+\input{Conclusions}
+
+\section*{Acknowledgment}
+We acknowledge the Qwen and DeepSeek teams for open-sourcing their powerful models.
+This work was supported by the National Natural Science Foundation of China (U2333201), the National Key R\&D Program of China (2021YFF0603902), and the Civil Aviation Safety Capacity Building Foundation of China (PESA2024111, RJ2025039).
+
+\bibliographystyle{IEEEtran}
+\bibliography{ref}
+
+
+
+\end{document}

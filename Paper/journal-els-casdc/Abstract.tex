@@ -1,0 +1,11 @@
+﻿% 鏈浠嬬粛鐮旂┒鑳屾櫙鍜岄棶棰樺姩鏈猴紝璇存槑寮€鏀句笘鐣屽満鏅笅闂鍜岀幇鏈夋柟娉曞眬闄愩€?Frequent system updates and configuration changes introduce log evolution and shifts in distribution, posing open-world challenges for log anomaly detection.
+% 鐜版湁娣卞害瀛︿範鐨勬柟娉曚緷璧栧皝闂笘鐣屽亣璁撅紝LLM鍏锋湁寮哄ぇ鐨勭悊瑙ｈ兘鍔涗絾鏄痻x
+Existing small deep learning models (SMs) lack generalization due to their closed-world assumption, while large language models (LLMs) offer superior semantic understanding and generalization capabilities but suffer from computational inefficiencies.
+% 鎻愬嚭鐨勬柟娉?To address these limitations, we propose LogCo, an efficient open-world log anomaly detection framework based on collaboration between SM and LLM.
+% 鍏蜂綋浠嬬粛
+LogCo first employs SM with evidential uncertainty estimation to predict anomalies while quantifying predictive uncertainty.
+Low-uncertainty logs are handled locally, whereas high-uncertainty logs are selectively routed to an LLM for semantic reasoning. 
+% RAG+鎸佺画
+Retrieval-augmented generation further provides historical evidence to improve LLM reliability, and high-confidence LLM outputs are reused as feedback to support continual adaptation of the small model.
+% 缁撹 --寮€鏀句笘鐣岀殑璁惧畾涓?Experiments on real-world log datasets show that LogCo achieves competitive or superior detection performance while substantially reducing latency and token consumption compared to using an LLM alone in the open-world setting.
+% 澶囨敞锛氭湰娈电粰鍑轰唬鐮佷粨搴撳湴鍧€锛屼究浜庡鐜板拰寮€婧愯闂€?Our code is available at \url{https://github.com/WenTesla/LogCo}.

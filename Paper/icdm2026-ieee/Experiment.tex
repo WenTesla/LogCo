@@ -1,0 +1,509 @@
+% 本段总领实验章节，说明本章通过四个研究问题系统评估 LogCo。
+In this section, we conduct a comprehensive evaluation of LogCo by addressing the following research questions:
+
+\begin{itemize}
+% 秀性能
+\item \textbf{RQ1:}
+How does LogCo perform against representative log anomaly detection baselines?
+% 秀效率  --体现在线阶段可以运行
+\item \textbf{RQ2:}
+Can LogCo achieve a favourable trade-off between detection performance and deployment cost?
+% 消融
+\item \textbf{RQ3:}
+How do key components and LLM choices affect the final detection performance of LogCo?
+% 场景
+\item \textbf{RQ4:}
+Can LogCo adapt to evolving log distributions and reduce the number of samples escalated to the LLM over time?
+\end{itemize}
+
+\subsection{Experimental Setup}
+\subsubsection{Datasets}
+\label{Datasets}
+% 本段介绍实验数据集来源、规模和异常比例，为后续实验设置提供基础。
+We conduct our experiments on two widely used public datasets, BGL and Spirit, from LogHub\cite{Loghub}\footnote{\url{https://github.com/logpai/loghub/}}. 
+Each log entry in these datasets is manually labeled as normal or abnormal.
+% BGL
+The BGL dataset \cite{BGL} is a supercomputing system log dataset collected by Lawrence Livermore National Laboratory (LLNL). It contains 4,747,963 log entries, of which 348,460 are labeled as abnormal (7.34\%).
+% Spirit
+The Spirit dataset\cite{BGL} consists of system logs from the Spirit supercomputing system at Sandia National Laboratories. In this experiment, we use the first 5 million log lines of the original dataset, which contain 764,500 abnormal log lines (15.29\%).
+
+
+% 备注：本段说明日志窗口构造、窗口级标签生成以及训练/验证/测试划分策略。
+% 按时间窗口60划分
+To construct input samples, we split the log streams into fixed-length time windows of 60 log entries. 
+% 异常序列的标注策略
+A window is labeled as anomalous if it contains at least one abnormal log line; otherwise, it is labeled as normal. 
+% 划分
+We split each dataset chronologically into training, validation, and test sets in a 5:2:3 ratio. 
+% 每个阶段的任务
+The training split is used to optimise the small model, the validation split is used to select hyperparameters and determine the uncertainty threshold for LLM routing, and the test split is used only for final evaluation. 
+The uncertainty threshold is fixed after validation and is not adjusted on the test set.
+
+\begin{figure}[htb]
+    \centering
+    \includegraphics[width=1.0\linewidth]{Figures/partition.pdf}
+    \caption{Chronological splitting of datasets}
+    \label{fig:dataset_split}
+\end{figure}
+
+\subsubsection{Chronological Split and Distribution Shift}
+\label{Chronological Split}
+% 条件
+Although open-world evaluation can be constructed in multiple ways, we adopt chronological splitting because it more closely reflects real-world deployment scenarios, where anomaly detectors are trained on historical logs and subsequently applied to future data streams.
+
+
+% 引出指标
+To verify that chronological splitting introduces meaningful open-world challenges, we compare it with random splitting using three distribution-shift metrics: vocabulary coverage, out-of-vocabulary (OOV) token ratio, and Jensen–Shannon (JS) divergence. 
+In addition, we report anomaly ratios in the training and test sets to characterise potential label-distribution shifts.
+% 指标都是 怎么来的
+Vocabulary coverage is defined as the proportion of test-set vocabulary that also appears in the training set. 
+The OOV ratio measures the proportion of tokens in the test set that are unseen. 
+JS divergence quantifies the discrepancy between the token-frequency distributions of the training and test sets. 
+The anomaly ratio represents the percentage of anomalous windows within each split.
+
+
+\begin{table}[thb]
+\caption{Distribution Shifts under Random and Chronological Splits}
+\label{tab:ood_proof}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+\textbf{Dataset}
+& \textbf{Split}
+& \makecell{\textbf{Vocab.}\\\textbf{Cov.}}
+& \makecell{\textbf{OOV}\\\textbf{Ratio}}
+& \makecell{\textbf{JS}\\\textbf{Div.}}
+& \makecell{\textbf{Train}\\\textbf{Anom.}}
+& \makecell{\textbf{Test}\\\textbf{Anom.}} \\
+\midrule
+\multirow{2}{*}{BGL} 
+& Random & 51.37\% & 0.37\% & 0.0061 & 24.26\% & 24.23\% \\
+& Chronological & 13.14\% & 26.82\% & 0.3520 & 24.49\% & 24.35\% \\
+\midrule
+\multirow{2}{*}{Spirit} 
+& Random & 75.75\% & 0.04\% & 0.0007 & 36.12\% & 36.05\% \\
+& Chronological & 74.28\% & 0.88\% & 0.2183 & 51.21\% & 2.41\% \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Table~\ref{tab:ood_proof} reports the Train $\rightarrow$ Test distribution shifts under random and chronological splits.
+% 随机划分
+Random splitting substantially underestimates open-world difficulty because it mixes future log patterns into the training set.
+% 时间划分
+In contrast, chronological splitting introduces much stronger distribution shifts.
+% Spirit数据集
+For Spirit, chronological splitting introduces not only a token-distribution shift but also a substantial label-distribution shift, making it a particularly challenging setting.
+% 结果
+These results confirm that chronological splitting provides a more challenging and realistic open-world evaluation setting.
+
+\subsubsection{Baselines}
+% 备注：本段概述对比方法类别，说明实验覆盖传统统计方法、深度学习方法、LLM 方法和协同方法。
+In this work, we compare LogCo with representative baselines from three categories: SDM, LLM, and SDM\&LLM. 
+% 备注：本段介绍 SDM 类 baseline，包括传统机器学习和深度学习日志异常检测方法。
+% ML+DL 
+i) \textbf{SDM}: SVM~\cite{SVM} and PCA~\cite{PCA} are traditional statistical approaches that detect anomalies using maximum-margin decision boundaries and principal subspace deviations, respectively. 
+DeepLog~\cite{DeepLog} and LogBERT~\cite{LogBert} are representation-learning models that capture normal log sequences via LSTMs and bidirectional Transformers. LogRobust~\cite{LogRobust} is a supervised approach that uses attention-based Bi-LSTMs for semantic feature extraction, while LogOW~\cite{LogOW} employs uncertainty estimation to reduce false alarms in evolving open-world environments. 
+% 备注：本段介绍纯 LLM 类 baseline，突出其利用预训练语义知识和检索增强推理的特点。
+% LLM
+ii) \textbf{LLM}: LogPrompt~\cite{LogPrompt} formulates anomaly detection as a prompt-learning task to exploit pre-trained semantic knowledge. LogRAG~\cite{LogRAG} is a contemporary framework that leverages retrieval-augmented generation to verify suspicious logs and filter out unseen normal behaviours. 
+% 备注：本段介绍深度模型与 LLM 协同类 baseline，用于和 LogCo 的协同框架进行直接比较。
+% DL+LLM
+iii) \textbf{SDM\&LLM}: CoLA~\cite{CoLA} is a collaborative framework that combines standard deep learning models with large language models to enhance log-based anomaly detection.
+
+
+\subsubsection{Evaluation Metrics}
+% 备注：本段说明评价指标，采用日志异常检测中常用的 precision、recall 和 F1-score。
+Following prior research \cite{LogAnomaly, He2017LogADSurvey}, we use precision (P), recall (R), and F1-score (F1) to evaluate each method's effectiveness.
+
+
+\subsubsection{Implementation Environment}
+% 本段说明实验运行环境和训练配置，保证实验可复现性。
+% 硬件细节
+The experiments are conducted on an Ubuntu Linux 22.04 system equipped with a 3090 GPU.
+% 软件细节
+The proposed model and all compared baselines are implemented using the PyTorch deep learning framework.
+
+% 超参数，
+We employ BAAI/bge-base-en-v1.5~\cite{bge_embedding} as a frozen text encoder. 
+The generated embeddings are shared by both the evidential detector for anomaly classification and the retrieval module for dense similarity search.
+The maximum input length is set to 512 tokens. 
+Model training is performed using the AdamW optimizer with a learning rate of $2\times10^{-5}$, a batch size of 256, and a maximum of 100 training epochs. 
+For evidential learning, the annealing coefficient is set to 0.01. All experiments use a fixed random seed of 42.
+% 增量学习
+For continual adaptation, the adaptation stage is trained for 5 epochs using a learning rate of $2\times10^{-6}$.
+
+% LLM选择，Top-K=3，温度设置为0
+For LLM-assisted diagnosis, we employ the DeepSeek-V4-Pro \cite{Deepseek-V4} API as the reasoning engine, with top-$K=3$ and temperature $T=0$ to ensure consistent and reproducible results.
+% 由于是公开数据集所以可以使用API
+As all experiments are conducted on publicly available benchmark datasets, the use of an external API does not introduce privacy or confidentiality concerns. 
+
+
+\subsection{RQ1: Detection Effectiveness}
+\label{sec:RQ1}
+% 本段引出 RQ1，目标是比较 LogCo 与代表性方法的检测性能。
+In this RQ, we evaluate the detection effectiveness of LogCo against representative baselines under chronological splits.
+
+% 指出来，通过查看论文和代码仓库，大部分基线方法都是采用随机划分，这会导致信息泄露。我们统一使用相同的划分策略对齐进行评估
+It is worth noting that many existing log anomaly detection methods are originally evaluated using random train-test splits, which may introduce information leakage by allowing future log patterns to appear in the training data \cite{LogADWDP}. 
+% 划分
+To ensure a fair comparison, we re-evaluate all baselines using the same chronological splitting strategy and environment. 
+This setting better reflects practical deployments, where models are trained on historical logs and evaluated on future, potentially evolving log streams.
+
+
+\begin{table}[tbh]
+\caption{Overall Performance Comparison with Baselines}
+\label{tab:main_results}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{} l l *{6}{c} @{}}
+\toprule
+\multirow{2}{*}{\textbf{Category}} & \multirow{2}{*}{\textbf{Method}} & \multicolumn{3}{c}{\textbf{BGL}} & \multicolumn{3}{c}{\textbf{Spirit}} \\
+\cmidrule(lr){3-5} \cmidrule(lr){6-8}
+& & \textbf{P} & \textbf{R} & \textbf{F1} & \textbf{P} & \textbf{R} & \textbf{F1} \\
+\midrule
+\multirow{2}{*}{ML}    
+& PCA          & 32.4\% & 68.2\% & 43.9\% & 28.6\% & 65.3\% & 39.8\% \\
+& SVM          & 55.0\% & 71.6\% & 62.2\% & 52.1\% & 70.4\% & 59.8\% \\
+\midrule
+\multirow{4}{*}{DL}    
+& DeepLog      & 65.3\% & 70.6\% & 67.6\% & 85.3\% & 72.1\% & 78.2\% \\
+& LogRobust   & 92.1\% & 71.3\% & 80.3\% & 87.6\% & 73.8\% & 80.1\% \\
+& LogBERT      & 89.5\% & 79.2\% & 84.0\% & 88.4\% & 82.6\% & 85.4\% \\
+& LogOW        & 87.7\% & 86.2\% & 86.9\% & 89.3\% & 91.5\% & 90.4\% \\
+\midrule
+\multirow{2}{*}{LLM}   
+& LogPrompt    & 24.9\% & 83.4\% & 38.4\% & 29.0\% & 99.9\% & 45.0\% \\
+& LogRAG       & 76.8\% & 83.2\% & 79.8\% & 96.5\% & 74.5\% & 84.1\% \\
+\midrule
+\multirow{2}{*}{DL+LLM}
+& CoLA         & 88.6\% & 87.3\% & 87.9\% & 88.5\% & 89.2\% & 88.8\% \\
+& \textbf{LogCo} & \textbf{94.3\%} & 88.3\% & \textbf{91.2\%} & 88.3\% & \textbf{93.3\%} & \textbf{90.7\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% 本段分析传统机器学习方法的表现，指出其在两个数据集上性能较弱。
+As shown in Table~\ref{tab:main_results}, traditional machine learning methods such as PCA and SVM perform poorly on both datasets. 
+% 备注：本段分析深度学习方法的优势和局限，强调其对训练分布和单阶段决策的依赖。
+Deep learning methods achieve stronger performance than traditional ML baselines because they can capture sequential dependencies and semantic representations from log data.
+% DL的缺点
+However, these methods still suffer from two limitations.
+First, their predictions mainly rely on patterns observed during training, making them vulnerable to unseen templates, emerging anomaly types, and distribution shifts.
+Second, most DL-based methods make single-stage decisions without explicitly assessing the reliability of a prediction.
+
+% 本段分析 LLM 类方法的表现
+% LLM
+LLM-based methods show different characteristics.
+LogPrompt achieves high recall but relatively low precision, suggesting that direct prompting tends to be conservative and may over-detect anomalies.
+LogRAG improves performance by retrieving relevant historical cases as contextual evidence, which helps ground the LLM's decisions and reduce unsupported predictions.
+
+% 特别指出CoLA,虽然效果很好，但是LLM部分使用的是微调，在现实部署中是不切实际的 
+Among the hybrid DL+LLM approaches, CoLA achieves competitive performance. However, CoLA requires task-specific fine-tuning of the LLM component, which introduces considerable training and maintenance costs. 
+In practical production environments where log distributions continuously evolve, repeatedly fine-tuning large models is often computationally expensive and operationally impractical.
+
+
+% 本段总结 RQ1 结论，补充一下 
+In contrast, LogCo consistently achieves the best overall performance across both datasets, obtaining F1-scores of 91.2\% on BGL and 90.7\% on Spirit.
+
+% 原因
+The improvement stems from the complementary strengths of the two-stage collaborative framework: the uncertainty-aware small model efficiently filters routine samples and identifies difficult cases, while retrieval-augmented LLM reasoning provides additional semantic evidence for samples that cannot be confidently handled by the first-stage detector.
+
+% 可解释性
+Unlike conventional log anomaly detectors that only output binary predictions, LogCo can also provide retrieval evidence and reasoning traces, thereby improving the transparency and trustworthiness of anomaly diagnosis.
+
+\subsection{RQ2: Deployment Cost and Latency}
+\label{sec:RQ2}
+% 提出问题
+In this RQ, we evaluate whether LogCo achieves a favourable trade-off between detection performance and deployment cost.
+
+
+we compare different approaches from two practical perspectives: average inference latency and token consumption. 
+% 具体指标的来源
+Token consumption reflects the overall LLM usage cost, while average latency measures the processing time required for each log window during inference.
+
+
+\begin{table}[thb]
+\caption{Deployment Overhead Comparison}
+\label{tab:efficiency_comparison}
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{l c c c}
+\toprule
+\textbf{Method}
+& \textbf{Latency (ms)}
+& \textbf{BGL Tokens}
+& \textbf{Spirit Tokens} \\
+\midrule
+DeepLog   & \textbf{0.96} & 0 & 0 \\
+LogBERT & 10.7 & 0 & 0 \\
+\midrule
+LogPrompt & 591.6 & 897,114 & 29,988,459 \\
+LogRAG    & 394.6 & 534,410 & 13,120,644 \\
+LogCo
+          & \textbf{104.6}
+          & \textbf{271,853}
+          & \textbf{9,087,412} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% 分析效率结果，强调 LogCo 通过减少 LLM 调用降低 token 消耗和实际部署成本。
+% 表体现出效果
+Table~\ref{tab:efficiency_comparison} reports the deployment latency and token consumption of representative methods.
+% 在深度学习领域
+Deep learning methods incur no Tokens cost and therefore achieve the lowest deployment overhead. 
+% 缺点
+However, as demonstrated in RQ1, their detection capability is often constrained when encountering evolving log distributions and previously unseen anomaly patterns.
+
+% LLM领域,由于第一阶段的检测的过滤，Token调用低于LLM方法 
+Although LogCo introduces additional latency compared with deep learning methods due to its occasional reliance on LLM-based verification, its average inference latency remains substantially lower than that of existing LLM-based approaches. 
+
+This improvement is primarily attributed to the first-stage detector, which effectively filters out most log windows and significantly reduces the number of LLM invocations. 
+Consequently, LogCo achieves markedly lower token consumption, leading to reduced operational costs in practical deployments.
+% 异步执行
+Furthermore, the second stage can be executed asynchronously, allowing the first-stage detector to continuously process incoming log streams without waiting for responses.
+
+
+% 结果 --添加一点，LLM对日志有很强的可解释性，这是传统的深度学习模型无法做到的
+As a result, LogCo satisfies the responsiveness requirements of real-world online log monitoring systems. 
+% 解释能力
+In addition, the LLM component provides interpretable reasoning for anomaly decisions, offering explanatory capabilities that are difficult to achieve with conventional deep learning-based approaches.
+
+
+\subsection{RQ3: Ablation Study.}
+\label{sec:rq3}
+% 本段引出消融实验 --todo 修改
+In this RQ, we conduct ablation studies to investigate the contribution of key components in LogCo.
+
+\subsubsection{Effect of components}
+% 组件
+Specifically, we evaluate the effects of small-model filtering, retrieval augmentation, and uncertainty-aware routing.
+% LLM
+% We then evaluate LogCo with different LLM backbones to examine whether its performance depends on a specific LLM.
+% 备注：本段定义五个消融变体，分别剥离小模型、RAG、路由策略和完整框架。
+To isolate the contribution of each component, we design five variants:
+\begin{itemize}
+% 只使用SM进行检测
+    \item \textbf{EDL-only}: Only the EDL model is used for detection, with no LLM invocation.
+    \item \textbf{LLM-only}: The LLM is applied directly to every log window, with no small-model pre-filtering or retrieval augmentation.
+    % 不好
+    \item \textbf{RAG-LLM-only}: The RAG-enhanced LLM is applied to every log window, using retrieved historical logs as contextual evidence.
+    \item \textbf{SM-RR-LLM}: The small model first processes all samples, and the same proportion of samples as LogCo are randomly selected for LLM inference.
+    \item \textbf{Full LogCo}: The complete LogCo framework.
+\end{itemize}
+All variants use the same environment and hyperparameters to ensure fair comparison.
+
+\begin{table}[thb]
+\caption{Ablation Study on Core Components of LogCo}
+\label{tab:ablation_logco}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{} l *{6}{c} @{}}
+\toprule
+\multirow{2}{*}{\textbf{Variant}}
+& \multicolumn{3}{c}{\textbf{BGL}}
+& \multicolumn{3}{c}{\textbf{Spirit}} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+& \textbf{P} & \textbf{R} & \textbf{F1}
+& \textbf{P} & \textbf{R} & \textbf{F1} \\
+\midrule
+EDL-only                    & 71.4\% & 88.5\% & 79.0\% & 40.9\% & 80.9\% & 54.4\% \\
+LLM-only                    & 62.4\% & 92.9\% & 74.4\% & 41.7\% & 76.8\% & 53.2\% \\
+RAG-LLM-only & 87.5\% & 88.4\% & 87.9\% & 84.6\% & 86.8\% & 85.7\% \\
+SM-RR-LLM & 82.6\% & 85.3\% & 83.9\% & 78.1\% & 83.2\% & 80.6\% \\
+\midrule
+\textbf{Full LogCo} & \textbf{94.3\%} & \textbf{88.3\%} & \textbf{91.2\%} & \textbf{88.3\%} & \textbf{93.3\%} & \textbf{90.7\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% 备注：本段分析消融结果.
+Table~\ref{tab:ablation_logco} reports the ablation results of LogCo. Overall, each component contributes positively to the final performance, and the complete framework consistently achieves the best results on both datasets.
+
+% EDL
+The EDL-only variant achieves high recall but relatively limited precision, indicating that the lightweight detector struggles with difficult samples when operating independently. 
+Applying the LLM directly to all log windows further increases recall but introduces many false positives due to the lack of domain-specific context.
+In contrast, RAG-LLM-only substantially improves performance, demonstrating the value of grounding LLM reasoning in retrieved historical logs. 
+% 总结
+Full LogCo achieves the best results across both datasets, This result confirms that EDL uncertainty provides effective routing signals for identifying samples that require LLM assistance. 
+
+
+
+% 验证EDL的有效性
+To examine whether EDL uncertainty provides meaningful routing signals, We divide test samples into three groups according to the tertiles of their EDL uncertainty scores: Low-U contains the bottom one-third samples with the lowest uncertainty, Medium-U contains the middle one-third, and High-U contains the top one-third with the highest uncertainty.
+
+\begin{table}[thb]
+\caption{Small-model Error Rate under Different Uncertainty Levels}
+\label{tab:uncertainty_error}
+\centering
+\footnotesize
+\begin{tabular}{l c c c }
+\toprule
+\textbf{Dataset} & \textbf{Low-U} & \textbf{Medium-U} & \textbf{High-U}\\
+\midrule
+BGL    & 0.23\% & 10.78\% & 27.57\%\\
+Spirit & 0.13\% & 4.27\%  & 18.19\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% 现象
+As shown in Table~\ref{tab:uncertainty_error}, high-uncertainty samples consistently have higher error rates than low-uncertainty samples.
+% AUROC
+% In addition, the AUROC results show that EDL uncertainty can effectively rank samples by their likelihood of being misclassified by the small model, especially on Spirit.
+% 结果
+This indicates that EDL uncertainty is correlated with prediction difficulty and can help identify samples that should be escalated to the LLM.
+
+
+\subsubsection{Effect of Different LLM Backbones}
+
+% 校验
+To examine whether LogCo can maintain stable performance across different reasoning engines, we further replace the default LLM with several models of varying scales and deployment modes, including locally deployed LLMs and API-based LLMs.
+% 隐私敏感
+This experiment also evaluates whether LogCo can be deployed in privacy-sensitive scenarios without relying on external API services.
+
+
+\begin{table}[thb]
+\caption{Performance and Latency with Different LLM Backbones}
+\label{tab:llm_backbones}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.0pt} % 适当调整列间距
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{} l *{6}{c} c @{}}
+\toprule
+\multirow{2}{*}{\textbf{Model}} 
+& \multicolumn{3}{c}{\textbf{BGL}} 
+& \multicolumn{3}{c}{\textbf{Spirit}} 
+& \multirow{2}{*}{\textbf{\makecell{Latency \\ (ms)}}} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+& \textbf{P} & \textbf{R} & \textbf{F1} 
+& \textbf{P} & \textbf{R} & \textbf{F1} 
+& \\
+\midrule
+\multicolumn{8}{@{}l}{\textbf{Local Models}} \\
+Qwen3-9B\cite{Qwen3-5}       & 89.2\% & 84.6\% & 86.8\% & 86.4\% & 83.1\% & 84.7\% & \textbf{14.4} \\
+Qwen3-27B\cite{Qwen3-5}      & 91.8\% & 86.5\% & 89.1\% & 88.9\% & 85.2\% & 87.0\% & 26.7 \\
+\midrule
+\multicolumn{8}{@{}l}{\textbf{API Models}} \\
+GPT-5.4\cite{openai_api}       & \textbf{98.4\%} & 80.7\% & 88.7\% & 87.2\% & 84.8\% & 86.0\% & 99.8 \\
+\textbf{V4-Pro}\cite{Deepseek-V4} & 94.3\% & \textbf{88.3\%} & \textbf{91.2\%} & \textbf{88.3\%} & \textbf{93.3\%} & \textbf{90.7\%} & 104.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+  
+
+
+% % 描述，API效果比本地部署的效果好一点，因为API的模型参数更大，推理能力和知识储备能力更强。
+Table~\ref{tab:llm_backbones} shows different results across different LLM backbones. 
+Overall, LogCo maintains competitive performance with both local and API-based LLMs, indicating that the proposed framework does not rely on a single proprietary reasoning engine.
+Among all evaluated models, V4-Pro achieves the best F1-scores on both datasets, while local models provide substantially lower latency.
+This result reveals a clear accuracy-efficiency trade-off: stronger API-based models can improve diagnostic quality, whereas local LLMs are better suited to privacy-sensitive and latency-constrained deployments.
+
+
+\subsection{RQ4: Feedback-driven Adaptation}
+\label{sec:rq4}
+% 总领
+In this RQ, we evaluate whether high-confidence LLM feedback can help LogCo adapt to evolving log patterns.
+
+% 场景描述
+In open-world log streams, newly emerging templates may repeatedly trigger high uncertainty and be escalated to the LLM.
+% 具体做法
+LogCo stores high-confidence LLM outputs as structured feedback and reuses them to update the small model, allowing newly observed patterns to be gradually absorbed by the first-stage detector.
+
+% 划分
+To evaluate the effectiveness of this mechanism, we chronologically partition the test set into four equally sized temporal segments, denoted as S1, S2, S3, and S4.
+After each stage is processed, high-confidence LLM outputs are collected and used to update the first-stage detector. 
+We compare the complete framework with a no-feedback variant, where the small model remains frozen after initial training.
+
+
+% For each temporal segment, LogCo first performs inference and records evaluation metrics. After inference on the current segment is completed, high-confidence LLM outputs are collected as pseudo-labels and used to update the small model for subsequent segments. The ground-truth labels of the test set are used only for metric calculation and are never used during adaptation.
+
+
+\begin{table}[thb]
+\caption{Effect of Feedback-driven Adaptation}
+\label{tab:feedback_adaptation}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Dataset} & \textbf{Variant}
+& \textbf{P}
+& \textbf{R}
+& \textbf{F1}
+& \textbf{LLM Rate} \\
+\midrule
+\multirow{2}{*}{BGL}
+& w/o Feedback
+& 92.1\%
+& 87.6\%
+& 89.8\%
+& 21.6\% \\
+& w/ Feedback
+& \textbf{94.3\%}
+& \textbf{88.3\%}
+& \textbf{91.2\%}
+& \textbf{13.9\%} \\
+\midrule
+\multirow{2}{*}{Spirit}
+& w/o Feedback
+& \textbf{88.5}\%
+& 85.1\%
+& 86.8\%
+& 24.9\% \\
+& w/ Feedback
+& 88.3\%
+& \textbf{93.3\%}
+& \textbf{90.7\%}
+& \textbf{17.1\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% 图片
+\begin{figure}[tbh]
+\centering
+\includegraphics[width=0.7\linewidth]{Figures/LLM_rate.pdf}
+\caption{Evolution of LLM invocation rates during feedback-driven adaptation.}
+\label{fig}
+\end{figure}
+
+% 表格的数据
+Table~\ref{tab:feedback_adaptation} shows that incorporating feedback consistently improves detection performance while reducing average LLM dependency. 
+% 图的数据
+Figure~\ref{fig} illustrates the evolution of LLM invocation rates throughout the chronological test stream. Without feedback, the same distribution-shifted patterns repeatedly trigger high uncertainty and continue to be escalated to the LLM. 
+% 
+In contrast, feedback-driven adaptation gradually transfers knowledge from high-confidence LLM decisions to the first-stage detector, enabling many previously uncertain samples to be handled directly by the lightweight model.
+
+
+% 结论
+The monotonic decline of LLM invocation rate indicates that newly observed patterns are progressively absorbed by the first-stage detector rather than repeatedly escalated to the LLM.
+
+
+% Table~\ref{tab:feedback_adaptation} shows the overall effect of feedback-driven adaptation. Compared with the no-feedback variant, LogCo with feedback achieves better or comparable detection performance while
+% reducing the average LLM invocation rate. This indicates that high-confidence LLM outputs can provide useful supervision for updating the small model.
+
+% Table~\ref{tab:feedback_llm_rate_over_time} further reports the LLM invocation rate over chronological windows. The no-feedback variant repeatedly escalates similar shifted patterns to the LLM because the small model cannot absorb knowledge from previous LLM decisions.
+% In contrast, feedback-driven adaptation enables LogCo to gradually reduce uncertainty on recurring emerging patterns.
+% As a result, LogCo maintains competitive detection performance while reducing LLM dependency over time.
+
+% he no-feedback variant repeatedly escalates similar shifted patterns to the LLM because the small model cannot absorb knowledge from previous LLM decisions.
+% In contrast, feedback-driven adaptation enables LogCo to gradually reduce uncertainty on recurring emerging patterns.
+% As a result, LogCo maintains competitive detection performance while reducing the LLM invocation rate over time.
+

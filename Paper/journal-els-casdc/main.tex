@@ -1,0 +1,91 @@
+%% LogCo paper migrated to Elsevier CAS double-column template (cas-dc)
+\documentclass[a4paper,fleqn]{cas-dc}
+
+% Use numeric citations to match existing \cite{...} usage in the text.
+\usepackage[numbers,sort&compress]{natbib}
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{colortbl}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{makecell}
+\usepackage{hyperref}
+
+%%%Author definitions
+\def\tsc#1{\csdef{#1}{\textsc{\lowercase{#1}}\xspace}}
+\tsc{WGM}
+\tsc{QE}
+%%%
+
+\begin{document}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+
+\shorttitle{LogCo}
+\shortauthors{B. Zhang et~al.}
+
+\title[mode=title]{LogCo: An Efficient Open-World Log Anomaly Detection Framework with Small-to-Large Model Collaboration}
+
+% First and second authors swapped as requested (Bowen Zhang first, Chunbo Liu second).
+\author[1]{Bowen Zhang}
+\ead{WenTesla@163.com}
+\credit{Methodology, Software, Investigation, Writing - original draft}
+
+\affiliation[1]{organization={College of Computer and Artificial Intelligence, Civil Aviation University of China},
+                city={Tianjin},
+                country={China}}
+
+\author[2]{Chunbo Liu}
+\ead{cbliu@cauc.edu.cn}
+\credit{Conceptualization, Methodology, Supervision, Writing - review \& editing}
+
+\affiliation[2]{organization={Information Security Evaluation Center, Civil Aviation University of China},
+                city={Tianjin},
+                country={China}}
+
+\author[2]{Zhaojun Gu}
+\cormark[1]
+\ead{zjgu@cauc.edu.cn}
+\credit{Supervision, Project administration, Funding acquisition, Writing - review \& editing}
+
+\cortext[1]{Corresponding author}
+
+\begin{abstract}
+\input{Abstract}
+\end{abstract}
+
+\begin{keywords}
+Log anomaly detection \sep Open-world learning \sep Large language models \sep Uncertainty estimation \sep Retrieval-augmented generation
+\end{keywords}
+
+\maketitle
+
+\section{Introduction}
+\input{INTRODUCTION}
+
+\input{BACKGROUND AND MOTIVATION}
+
+\input{Design}
+
+\section{Experiments}
+\input{Experiment}
+
+\section{Conclusions}
+\input{Conclusions}
+
+\section*{Acknowledgment}
+We acknowledge the Qwen and DeepSeek teams for open-sourcing their powerful models.
+This work was supported by the National Natural Science Foundation of China (U2333201), the National Key R\&D Program of China (2021YFF0603902), and the Civil Aviation Safety Capacity Building Foundation of China (PESA2024111, RJ2025039).
+
+\printcredits
+
+\bibliographystyle{cas-model2-names}
+\bibliography{ref}
+
+\end{document}
